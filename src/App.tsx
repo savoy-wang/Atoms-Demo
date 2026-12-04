@@ -42,6 +42,12 @@ import type { Files } from '../server/project-engine';
 import type { AgentEvent } from '../server/project-agent';
 import { previewDocument } from '../server/preview';
 import { StorageJournal } from './storage-journal';
+import {
+  isConnectionError,
+  displayError,
+  recoveryState,
+  type Recovery,
+} from './generation-recovery';
 type ProjectList = {
   id: string;
   title: string;
@@ -86,13 +92,23 @@ const suggestions = [
   },
 ];
 async function api(path: string, options: RequestInit = {}) {
-  const r = await fetch('/api' + path, {
-    ...options,
-    headers: { 'Content-Type': 'application/json', ...options.headers },
-  });
-  const d: any = await r.json();
+  let r: Response;
+  try {
+    r = await fetch('/api' + path, {
+      ...options,
+      headers: { 'Content-Type': 'application/json', ...options.headers },
+    });
+  } catch (error) {
+    throw Error(displayError((error as Error).message), { cause: error });
+  }
+  let d: any;
+  try {
+    d = await r.json();
+  } catch (error) {
+    throw Error(displayError((error as Error).message), { cause: error });
+  }
   if (!r.ok) {
-    throw Object.assign(Error(d.error || '请求失败，请重试'), { status: r.status });
+    throw Object.assign(Error(displayError(d.error || '请求失败，请重试')), { status: r.status });
   }
   return d;
 }
@@ -154,7 +170,8 @@ export default function App() {
   } = tasks[taskKey] || taskStore.get(taskKey);
   const setStage = (stage: string) => taskStore.patch(taskKey, { stage });
   const setPlan = (plan: string) => taskStore.patch(taskKey, { plan });
-  const setError = (error: string) => taskStore.patch(taskKey, { error, analysisRetry: null });
+  const setError = (error: string) =>
+    taskStore.patch(taskKey, { error: displayError(error), analysisRetry: null });
   const setReviewError = (reviewError: string) => taskStore.patch(taskKey, { reviewError });
   const setToolEvents = (value: AgentEvent[] | ((events: AgentEvent[]) => AgentEvent[])) =>
     taskStore.patch(taskKey, {
@@ -218,6 +235,7 @@ export default function App() {
     storageQueue = useRef(Promise.resolve()),
     storageData = useRef<Record<string, unknown>>({});
   const dirtyRef = useRef(false);
+  const recoveries = useRef(new Map<string, Recovery>());
   const markDirty = (value: boolean) => {
     dirtyRef.current = value;
     setEditorDirty(value);
@@ -444,13 +462,26 @@ export default function App() {
     return () => window.removeEventListener('message', receive);
   }, [project?.id]);
   useEffect(() => {
-    if (!project || busy || project.lock_until <= Date.now()) {
+    if (!project || busy || (project.lock_until <= Date.now() && stage !== 'recovering')) {
       return;
     }
     const t = setInterval(
       () =>
         api('/projects/' + project.id)
           .then((p) => {
+            const recovery = recoveries.current.get(p.id);
+            if (recovery && activeProject.current === p.id && !taskStore.isWorking(p.id)) {
+              const state = recoveryState(recovery, p, Date.now());
+              showResult(p.id, p);
+              if (state !== 'waiting') {
+                recoveries.current.delete(p.id);
+                taskStore.patch(p.id, {
+                  stage: state === 'done' ? 'done' : 'failed',
+                  error: state === 'done' ? '' : '本次生成未完成，现有项目已保留，请稍后重试。',
+                });
+              }
+              return;
+            }
             if (
               p.lock_until <= Date.now() &&
               activeProject.current === p.id &&
@@ -460,11 +491,20 @@ export default function App() {
               bootstrap().catch(() => {});
             }
           })
-          .catch(() => {}),
+          .catch(() => {
+            const recovery = recoveries.current.get(project.id);
+            if (recovery && Date.now() >= recovery.deadline) {
+              recoveries.current.delete(project.id);
+              taskStore.patch(project.id, {
+                stage: 'failed',
+                error: '暂时无法确认生成结果，请稍后重新打开项目查看。',
+              });
+            }
+          }),
       4000
     );
     return () => clearInterval(t);
-  }, [project?.id, project?.lock_until, busy]);
+  }, [project?.id, project?.lock_until, busy, stage]);
   function recordLocation(mode: 'push' | 'replace' | 'none', location: WorkspaceLocation) {
     if (mode === 'none') {
       return;
@@ -692,6 +732,7 @@ export default function App() {
     setStage('starting');
     setConfirmDelete(false);
     const current = project;
+    let serverFailed = false;
     try {
       if (!configured) {
         throw Error('尚未配置 DeepSeek。请在服务端设置 DEEPSEEK_API_KEY，然后点击“检查连接”。');
@@ -770,6 +811,7 @@ export default function App() {
             done = true;
           }
           if (type === 'failed') {
+            serverFailed = true;
             if (data.events) {
               setToolEvents(data.events);
             }
@@ -784,8 +826,17 @@ export default function App() {
         throw Error('连接中断。若任务仍在服务端执行，结果会自动恢复，请勿重复提交。');
       }
     } catch (e) {
-      setError((e as Error).message);
-      setStage('failed');
+      if (!serverFailed && isConnectionError(e)) {
+        recoveries.current.set(current.id, {
+          baseVersion: current.current_version,
+          started: Date.now(),
+          deadline: Date.now() + 600000,
+        });
+        taskStore.patch(current.id, { error: '', stage: 'recovering' });
+      } else {
+        setError((e as Error).message);
+        setStage('failed');
+      }
       if (current) {
         try {
           showResult(current.id, await api('/projects/' + current.id));
@@ -983,7 +1034,11 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [busy, editorDirty, reviewBusy, analysisBusy]);
   const locked =
-    busy || analysisBusy || reviewBusy || !!(project && project.lock_until > Date.now());
+    busy ||
+    analysisBusy ||
+    reviewBusy ||
+    stage === 'recovering' ||
+    !!(project && project.lock_until > Date.now());
   const saveState = project ? storageJournal.status(project.id) : { pending: 0, error: '' };
   const stageNames: Record<string, string> = {
     starting: '准备工作区',
@@ -1344,13 +1399,13 @@ export default function App() {
                       )}
                     </div>
                   )}
-                  {!busy && project.lock_until > Date.now() && (
+                  {!busy && (project.lock_until > Date.now() || stage === 'recovering') && (
                     <div className="recovery-note">
                       <Loader2 className="spin" size={16} />
-                      任务仍在服务端执行，正在等待恢复结果…
+                      任务仍在服务端执行，正在生成中...
                     </div>
                   )}
-                  {error && (
+                  {error && stage !== 'recovering' && (
                     <div className="error-box" role="alert">
                       <AlertCircle size={16} />
                       <span>{error}</span>
