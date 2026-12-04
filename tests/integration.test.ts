@@ -189,7 +189,49 @@ test('D1 ownership, real file tools/build, manual edits, version restore, storag
     assert.ok(first.files['src/components/Menu.tsx']);
     assert.ok(first.files['src/components/Menu.tsx'].includes('Todo'));
     assert.equal(first.lock_until, 0);
-    await call('/projects/' + p.id + '/storage', 'PUT', { key: 'todos', value: ['task'] });
+    const storage = '/projects/' + p.id + '/storage';
+    const writeStorage = async (data: unknown) => await (await call(storage, 'PUT', data)).json();
+    assert.deepEqual(await writeStorage({ key: 'revision-test', value: 'legacy' }), {
+      ok: true,
+      revision: 0,
+      value: 'legacy',
+    });
+    assert.deepEqual(await writeStorage({ key: 'revision-test', value: 'legacy updated' }), {
+      ok: true,
+      revision: 0,
+      value: 'legacy updated',
+    });
+    const latestStorage = { ok: true, revision: 200, value: { latest: true } };
+    assert.deepEqual(
+      await writeStorage({ key: 'revision-test', value: latestStorage.value, revision: 200 }),
+      latestStorage
+    );
+    for (const revision of [100, 200, undefined]) {
+      assert.deepEqual(
+        await writeStorage({ key: 'revision-test', value: 'stale or replayed', revision }),
+        latestStorage
+      );
+    }
+    assert.deepEqual(await writeStorage({ key: 'revision-test', value: 'newer', revision: 201 }), {
+      ok: true,
+      revision: 201,
+      value: 'newer',
+    });
+    for (const revision of [-1, 0.5, Number.MAX_SAFE_INTEGER + 1, '200', null]) {
+      assert.equal(
+        (await call(storage, 'PUT', { key: 'revision-test', value: 'bad', revision })).status,
+        400
+      );
+    }
+    assert.deepEqual(
+      ((await (await call('/projects/' + p.id)).json()) as any).storage['revision-test'],
+      'newer'
+    );
+    assert.equal(
+      ((await (await call('/projects/' + p.id)).json()) as any).storageRevisions['revision-test'],
+      201
+    );
+    await call(storage, 'PUT', { key: 'todos', value: ['task'] });
     assert.deepEqual(((await (await call('/projects/' + p.id)).json()) as any).storage.todos, [
       'task',
     ]);

@@ -218,6 +218,13 @@ export async function handle(request: Request, env: Env, ctx: ExecutionContext):
         result = json(await store.detail(id, owner));
       } else if (action === 'storage' && request.method === 'PUT') {
         const data = await body(request);
+        if (!data || typeof data !== 'object' || Array.isArray(data)) {
+          throw new HttpError(400, '存储请求需要 JSON 对象');
+        }
+        const revision = Object.hasOwn(data, 'revision') ? data.revision : 0;
+        if (!Number.isSafeInteger(revision) || revision < 0) {
+          throw new HttpError(400, '存储版本需为非负安全整数');
+        }
         const key = data.key;
         const encoded = JSON.stringify(data.value);
         if (typeof key !== 'string' || key.length > 100 || !encoded || encoded.length > 50000) {
@@ -231,12 +238,16 @@ export async function handle(request: Request, env: Env, ctx: ExecutionContext):
         if ((size?.n || 0) >= 100 || (size?.size || 0) + encoded.length > 1000000) {
           throw new HttpError(413, '项目存储空间已满');
         }
-        await env.DB.prepare(
-          'INSERT INTO app_storage(project_id,key,value) VALUES(?,?,?) ON CONFLICT(project_id,key) DO UPDATE SET value=excluded.value'
-        )
-          .bind(id, key, encoded)
-          .run();
-        result = json({ ok: true });
+        const saved = await env.DB.batch<{ revision: number; value: string }>([
+          env.DB.prepare(
+            'INSERT INTO app_storage(project_id,key,value,revision) VALUES(?,?,?,?) ON CONFLICT(project_id,key) DO UPDATE SET value=excluded.value,revision=excluded.revision WHERE excluded.revision>app_storage.revision OR (excluded.revision=0 AND app_storage.revision=0)'
+          ).bind(id, key, encoded, revision),
+          env.DB.prepare(
+            'SELECT revision,value FROM app_storage WHERE project_id=? AND key=?'
+          ).bind(id, key),
+        ]);
+        const stored = saved[1].results[0];
+        result = json({ ok: true, revision: stored.revision, value: JSON.parse(stored.value) });
       } else if ((action === 'requirements' || action === 'approve') && request.method === 'POST') {
         const data = await body(request);
         try {

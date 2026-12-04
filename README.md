@@ -32,6 +32,8 @@ npm run dev
 
 生成应用通过 `window.storage.get(key, fallback)`、`window.storage.set(key, value)` 保存 JSON。沙箱窗口通过经过来源窗口校验的消息桥调用后端，每个值限 50KB，项目共 1MB、最多100个键。下载版使用 localStorage，与线上数据独立。回退只改变代码，不回退业务数据。
 
+预览保存先在当前浏览器写入按项目隔离的本地暂存，再异步提交服务器。刷新会恢复未完成保存的数据并重试，联网后也会重试；保存版本号防止迟到的旧请求覆盖新数据。底部显示保存状态，失败时可手动重试。本地暂存也失败时会提示不要刷新；清除站点数据会移除暂存，未使用 storage API 的生成应用状态不在此保护范围。新增迁移 `0007_storage_revision.sql`，已有本地环境需再次执行 `npm run db:migrate`。
+
 ## API
 
 - GET `/api/bootstrap`：当前匿名项目与模型配置状态。

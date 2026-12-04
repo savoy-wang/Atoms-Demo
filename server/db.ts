@@ -35,9 +35,9 @@ export function db(env: Env) {
         )
           .bind(id)
           .all(),
-        env.DB.prepare('SELECT key,value FROM app_storage WHERE project_id=?')
+        env.DB.prepare('SELECT key,value,revision FROM app_storage WHERE project_id=?')
           .bind(id)
-          .all<{ key: string; value: string }>(),
+          .all<{ key: string; value: string; revision: number }>(),
       ]);
       const current = project.current_version
         ? await env.DB.prepare(
@@ -77,6 +77,7 @@ export function db(env: Env) {
         files: current?.files_json ? JSON.parse(current.files_json) : null,
         events: current?.events_json ? JSON.parse(current.events_json) : [],
         storage: Object.fromEntries(storage.results.map((r) => [r.key, JSON.parse(r.value)])),
+        storageRevisions: Object.fromEntries(storage.results.map((r) => [r.key, r.revision])),
       };
     },
   };

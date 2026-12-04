@@ -41,6 +41,7 @@ import { zipSync, strToU8 } from 'fflate';
 import type { Files } from '../server/project-engine';
 import type { AgentEvent } from '../server/project-agent';
 import { previewDocument } from '../server/preview';
+import { StorageJournal } from './storage-journal';
 type ProjectList = {
   id: string;
   title: string;
@@ -59,6 +60,7 @@ type Project = ProjectList & {
   messages: { id: string; role: string; content: string }[];
   versions: Version[];
   storage: Record<string, unknown>;
+  storageRevisions?: Record<string, number>;
 };
 const suggestions = [
   {
@@ -129,6 +131,15 @@ export default function App() {
     completed = useRef(new Map<string, Project>());
   const taskStore = useRef(new ProjectTasks()).current,
     tasks = useSyncExternalStore(taskStore.subscribe, taskStore.getSnapshot);
+  const [storageJournal] = useState(
+    () =>
+      new StorageJournal({
+        getItem: (key) => window.localStorage.getItem(key),
+        setItem: (key, value) => window.localStorage.setItem(key, value),
+        removeItem: (key) => window.localStorage.removeItem(key),
+      })
+  );
+  useSyncExternalStore(storageJournal.subscribe, storageJournal.getSnapshot);
   const taskKey = project?.id || `draft:${draft}`;
   const {
     busy,
@@ -212,12 +223,37 @@ export default function App() {
     setEditorDirty(value);
   };
   function showResult(id: string, p: Project) {
+    p = { ...p, storage: storageJournal.merge(id, p.storage, p.storageRevisions) };
     completed.current.set(id, p);
     if (activeProject.current === id) {
       setProject((current) => (current?.id === id ? p : current));
       storageData.current = p.storage;
     }
   }
+  function flushStorage(id: string) {
+    const saving = storageJournal.flush(id, (key, value, revision) => {
+      const body = JSON.stringify({ key, value, revision });
+      return api(`/projects/${id}/storage`, {
+        method: 'PUT',
+        keepalive: new TextEncoder().encode(body).byteLength <= 60000,
+        body,
+      });
+    });
+    storageQueue.current = saving.catch(() => {});
+    return saving;
+  }
+  useEffect(() => {
+    if (!project?.id) {
+      return;
+    }
+    const id = project.id;
+    const recover = () => {
+      flushStorage(id).catch(() => {});
+    };
+    recover();
+    window.addEventListener('online', recover);
+    return () => window.removeEventListener('online', recover);
+  }, [project?.id]);
   function cancelCapture() {
     const pending = capturePending.current;
     if (pending) {
@@ -390,15 +426,18 @@ export default function App() {
           return;
         }
         const id = project.id;
-        storageData.current[d.key] = d.value;
-        storageQueue.current = storageQueue.current
-          .then(async () => {
-            await api(`/projects/${id}/storage`, {
-              method: 'PUT',
-              body: JSON.stringify({ key: d.key, value: d.value }),
-            });
-          })
-          .catch((e) => setToast('应用数据保存失败：' + e.message));
+        try {
+          storageJournal.stage(id, d.key, d.value);
+          storageData.current[d.key] = d.value;
+          (event.source as Window).postMessage({ type: 'studio:store-staged', id: d.id }, '*');
+          flushStorage(id).catch((e) =>
+            setToast('应用数据已在本机暂存，服务器保存失败：' + e.message)
+          );
+        } catch (error) {
+          const message = (error as Error).message;
+          storageJournal.fail(id, message);
+          setToast('应用数据暂存失败，请勿刷新：' + message);
+        }
       }
     };
     window.addEventListener('message', receive);
@@ -474,6 +513,7 @@ export default function App() {
       if (taskStore.get(id).revision !== revision && completed.current.has(id)) {
         p = completed.current.get(id)!;
       }
+      p = { ...p, storage: storageJournal.merge(id, p.storage, p.storageRevisions) };
       const next = options.view || {
         projectId: id,
         panel: 'preview' as const,
@@ -787,6 +827,7 @@ export default function App() {
   }
   async function deleteProject(id: string) {
     await api(`/projects/${id}`, { method: 'DELETE', body: '{}' });
+    storageJournal.clear(id);
     if (project?.id === id) {
       newProject();
     }
@@ -939,6 +980,7 @@ export default function App() {
   }, [busy, editorDirty, reviewBusy, analysisBusy]);
   const locked =
     busy || analysisBusy || reviewBusy || !!(project && project.lock_until > Date.now());
+  const saveState = project ? storageJournal.status(project.id) : { pending: 0, error: '' };
   const stageNames: Record<string, string> = {
     starting: '准备工作区',
     plan: '分析需求',
@@ -1505,7 +1547,25 @@ export default function App() {
                           (project.versions.length -
                             project.versions.findIndex((v) => v.id === project.current_version))
                         : '尚无版本'}
-                      <span className="footer-divider">·</span>自动保存
+                      <span className="footer-divider">·</span>
+                      <span role="status" title={saveState.error || undefined}>
+                        {saveState.error
+                          ? saveState.pending
+                            ? '服务器保存失败（本机已暂存）'
+                            : '本机暂存失败，请勿刷新'
+                          : saveState.pending
+                            ? '保存中（本机已暂存）'
+                            : '已保存'}
+                      </span>
+                      {saveState.error && saveState.pending > 0 && (
+                        <button
+                          type="button"
+                          className="text-button"
+                          onClick={() => flushStorage(project.id).catch(() => {})}
+                        >
+                          重试保存
+                        </button>
+                      )}
                     </span>
                   </div>
                 </div>
