@@ -222,7 +222,13 @@ export default function App() {
     } | null>(null);
   const [panel, setPanel] = useState<WorkspaceLocation['panel']>(initialLocation.current.panel),
     [device, setDevice] = useState<WorkspaceLocation['device']>(initialLocation.current.device),
-    [sidebar, setSidebar] = useState(false),
+    [sidebar, setSidebar] = useState(() => {
+      try {
+        return window.localStorage.getItem('studio:sidebar-open') === 'true';
+      } catch {
+        return false;
+      }
+    }),
     [mobileTab, setMobileTab] = useState<WorkspaceLocation['mobileTab']>(
       initialLocation.current.mobileTab
     ),
@@ -1054,7 +1060,15 @@ export default function App() {
       className={'icon-button ' + className}
       aria-label={sidebar ? '收起项目栏' : '展开项目栏'}
       title={sidebar ? '收起项目栏' : '展开项目栏'}
-      onClick={() => setSidebar(!sidebar)}
+      onClick={() => {
+        const next = !sidebar;
+        try {
+          window.localStorage.setItem('studio:sidebar-open', String(next));
+        } catch {
+          // The sidebar still works when browser storage is unavailable.
+        }
+        setSidebar(next);
+      }}
     >
       {sidebar ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
     </button>
