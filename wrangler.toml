@@ -1,0 +1,8 @@
+name = "atoms-studio-demo"
+main = "dist/server/index.js"
+compatibility_date = "2025-04-01"
+[[d1_databases]]
+binding = "DB"
+database_name = "atoms-studio"
+database_id = "local-db"
+migrations_dir = "drizzle"

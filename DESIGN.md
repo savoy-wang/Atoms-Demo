@@ -1,0 +1,8 @@
+# Studio visual direction
+
+Mode: Operate. A calm, dark workbench for sustained use, with the running application as the visual focal point. Interface language: Chinese. Product working name: Atoms Studio (independent demo).
+Atoms reference palette: background #1e1e1e, surfaces #262626, text #d6d6d6, secondary #a3a3a3, primary #4f63ee, accent text #93a5ff, accent wash #29335a, rules #383838. Radius: controls 8px, composer 16px. Typography: system sans for controls and Chinese; serif italic word in welcome heading; monospace only for source. Body 16px, labels 14px, metadata 12px. Shadow only on floating composer. Project rail 232px, conversation defaults to40% of the workspace (maximum640px), with a draggable separator and flexible preview. Width is bounded to preserve preview space; keyboard arrows and Home/End resize, double-click resets, browser-local persistence retains preference. At <=1000px rail collapses; <=720px conversation and preview use tabs. Signature: task events illuminate actual completed stages while preview replaces empty canvas once saved. Reduced motion honored.
+
+Multi-file source workspace: dark #1e1e1e editor, #222222 file rail, #414141 separators, text #d6d6d6. File rail208px desktop and130px mobile. Real file tree with search, tabs and dirty markers; source editing and build controls share a compact toolbar. Code uses monospace12px (11px mobile) with independent horizontal scrolling and line gutter. Preview stays mounted across tabs.
+
+2026-12-04: user requested color-only alignment to Atoms. Geometry, controls, content and generated applications are unchanged.

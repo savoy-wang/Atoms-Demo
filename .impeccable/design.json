@@ -1,0 +1,32 @@
+{
+  "mode": "operate",
+  "colors": {
+    "background": "#f6f7f8",
+    "surface": "#ffffff",
+    "text": "#19251f",
+    "muted": "#5c6b63",
+    "accent": "#176b4c",
+    "accentWash": "#edf7f0",
+    "border": "#e4e9e6"
+  },
+  "radii": {
+    "control": 8,
+    "composer": 16
+  },
+  "breakpoints": {
+    "mobile": 720,
+    "compact": 1000
+  },
+  "layout": {
+    "rail": 232,
+    "conversation": 360
+  },
+  "source": "../DESIGN.md",
+  "codeWorkspace": {
+    "background": "#17221c",
+    "rail": "#1b2820",
+    "text": "#cedcd3",
+    "railDesktop": 208,
+    "railMobile": 130
+  }
+}

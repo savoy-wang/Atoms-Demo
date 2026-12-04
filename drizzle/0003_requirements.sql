@@ -1,0 +1,1 @@
+CREATE TABLE project_requirements (project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE, id TEXT NOT NULL UNIQUE, base_version TEXT, phase TEXT NOT NULL, state_json TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
