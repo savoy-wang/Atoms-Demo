@@ -58,6 +58,8 @@ npm audit
 
 GitHub Actions 在 push 和 pull request 时执行干净依赖安装、格式/ESLint/类型检查、构建、测试和全量依赖审计，不需要真实 API Key。不要提交 `.dev.vars`、本地数据库、`node_modules` 或构建产物。
 
+模型临时请求故障（网络、超时、408/425/429/5xx）在后台按递增间隔最多重试 10 次，重试总时长仍受原请求超时约束。认证、余额或请求配置错误不重复重试。需求分析及尚未构建成功的工程失败会显示可操作的最终错误；截图建议失败不阻断交付，也不会冒充检查通过。已有本次成功构建时，模型的最终说明失败会使用简短交付说明保留该构建。
+
 `.openai/hosting.json` 记录 Sites 项目。构建产生 `dist/server/index.js`，前端内联在 Worker 中。D1 schema 统一维护在 `drizzle/*.sql` 和 `drizzle/meta/_journal.json`，线上部署、本地迁移和测试共用这一份。运行 `npm run db:migrate` 时，脚本临时转换为 Wrangler 的历史文件编号，以兼容已有本地数据库，执行后自动清理临时文件；不要直接运行 Wrangler 的 migrations apply 命令。以后 schema 变化应添加新迁移，不能修改已部署迁移。Worker 无需 Node 常驻服务器或文件磁盘。
 
 ## 多文件工程（2026-12-04 升级）

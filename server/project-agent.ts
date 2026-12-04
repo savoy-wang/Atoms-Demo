@@ -1,3 +1,4 @@
+import { requestModel, ModelRequestError } from './model-request';
 import {
   applyFiles,
   buildProject,
@@ -139,28 +140,17 @@ const tools = [
   },
 ];
 async function turn(env: ModelEnv, messages: any[]) {
-  const r = await fetch('https://api.deepseek.com/chat/completions', {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      Authorization: `Bearer ${env.DEEPSEEK_API_KEY}`,
-    },
-    body: JSON.stringify({
-      model: env.DEEPSEEK_MODEL || 'deepseek-flash',
+  const data = await requestModel(
+    env,
+    {
       messages,
       tools,
       max_tokens: 16000,
       stream: false,
       thinking: { type: 'disabled' },
-    }),
-    signal: AbortSignal.timeout(180000),
-  });
-  if (!r.ok) {
-    throw Error(
-      `DeepSeek 请求失败（${r.status}）${r.status === 402 ? '：余额不足' : r.status === 429 ? '：请稍后重试' : ''}`
-    );
-  }
-  const data = (await r.json()) as any;
+    },
+    180000
+  );
   if (data.choices?.[0]?.finish_reason === 'length') {
     throw Error('模型输出超出长度限制，请简化需求再试');
   }
@@ -235,7 +225,21 @@ export async function runProjectAgent(
           '请集中补齐必要文件，立即调用build_project验证并交付。无需新增说明文件；不要继续拆分已完成的组件。',
       });
     }
-    const message = await turn(env, messages);
+    let message;
+    try {
+      message = await turn(env, messages);
+    } catch (error) {
+      if (error instanceof ModelRequestError && output && writes) {
+        return {
+          files,
+          html: output.html,
+          events,
+          summary: '工程已构建完成，请在预览中验收。',
+          buildLog: output.log,
+        };
+      }
+      throw error;
+    }
     messages.push(message);
     if (!message.tool_calls?.length) {
       if (output && writes) {

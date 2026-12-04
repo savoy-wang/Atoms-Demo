@@ -98,9 +98,26 @@ test('D1 ownership, real file tools/build, manual edits, version restore, storag
           },
         ],
       });
-      for (let step = 0; step < 23; step++) {
-        pool.intercept({ path: '/chat/completions', method: 'POST' }).reply(200, reply('工程完成'));
-      }
+      pool.intercept({ path: '/chat/completions', method: 'POST' }).reply(200, {
+        choices: [
+          {
+            finish_reason: 'tool_calls',
+            message: {
+              role: 'assistant',
+              content: null,
+              tool_calls: [
+                {
+                  id: 'build1',
+                  type: 'function',
+                  function: { name: 'build_project', arguments: '{}' },
+                },
+              ],
+            },
+          },
+        ],
+      });
+      // The artifact is already built: a failed optional final narration must not lose it.
+      pool.intercept({ path: '/chat/completions', method: 'POST' }).reply(402, {});
     }
     const proposal = {
       summary: '确认React前端范围',
@@ -182,7 +199,8 @@ test('D1 ownership, real file tools/build, manual edits, version restore, storag
     assert.match(stream, /event: done/);
     assert.match(stream, /write_file/);
     assert.match(stream, /构建成功/);
-    assert.match(stream, /最终收尾构建/);
+    assert.match(stream, /build_project/);
+    assert.doesNotMatch(stream, /event: failed|DeepSeek 请求失败|余额不足/);
     const first = (await (await call('/projects/' + p.id)).json()) as any;
     assert.equal(first.contract.stack, 'frontend');
     assert.equal(first.versions.length, 1);
@@ -271,6 +289,15 @@ test('D1 ownership, real file tools/build, manual edits, version restore, storag
     const second = (await edited.json()) as any;
     assert.equal(second.versions.length, 2);
     assert.ok(second.files['src/components/Menu.tsx'].includes('Edited'));
+    pool.intercept({ path: '/chat/completions', method: 'POST' }).reply(402, {});
+    const unavailableReview = await call('/projects/' + p.id + '/review', 'POST', {
+      versionId: second.current_version,
+      screenshot: 'data:image/jpeg;base64,AAAA',
+      metrics: { width: 721, height: 604 },
+    });
+    assert.equal(unavailableReview.status, 200);
+    assert.deepEqual(await unavailableReview.json(), { unavailable: true, deliveryImpact: 'none' });
+    assert.equal(((await (await call('/projects/' + p.id)).json()) as any).review, null);
     assert.equal(
       (
         await call('/projects/' + p.id + '/files', 'PUT', {

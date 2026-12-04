@@ -881,6 +881,9 @@ export default function App() {
           metrics: capture.metrics,
         }),
       });
+      if (review.unavailable) {
+        return;
+      }
       setProject((p) =>
         p?.id === currentId && p.current_version === currentVersion ? { ...p, review } : p
       );
@@ -900,7 +903,8 @@ export default function App() {
         identity.current.projectId === currentId &&
         identity.current.versionId === currentVersion
       ) {
-        setReviewError((e as Error).message);
+        // A screenshot check is advisory and must not turn a usable app into a failed delivery.
+        console.warn('Optional screenshot check unavailable:', (e as Error).message);
       }
     } finally {
       taskStore.finish(currentId, 'review');

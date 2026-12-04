@@ -298,7 +298,8 @@ export async function handle(request: Request, env: Env, ctx: ExecutionContext):
             current.files['DESIGN-BRIEF.md'] || '按应用用途评价视觉与可用性'
           );
         } catch (e) {
-          throw new HttpError(502, (e as Error).message);
+          console.warn('Optional visual review unavailable:', (e as Error).message);
+          return json({ unavailable: true, deliveryImpact: 'none' });
         }
         await env.DB.prepare(
           'INSERT INTO visual_reviews(version_id,project_id,result_json,created_at) VALUES(?,?,?,?) ON CONFLICT(version_id) DO UPDATE SET result_json=excluded.result_json,created_at=excluded.created_at'

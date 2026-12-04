@@ -1,3 +1,4 @@
+import { requestModel } from './model-request';
 import type { ModelEnv } from './generator';
 export type VisualReview = {
   verdict: 'pass' | 'revise';
@@ -35,13 +36,9 @@ export async function reviewRendered(
   brief: string
 ): Promise<VisualReview> {
   validateCapture(data);
-  const response = await fetch('https://api.deepseek.com/chat/completions', {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      Authorization: `Bearer ${env.DEEPSEEK_API_KEY}`,
-    },
-    body: JSON.stringify({
+  const answer = await requestModel(
+    env,
+    {
       model: env.DEEPSEEK_MODEL || 'deepseek-flash',
       thinking: { type: 'disabled' },
       max_tokens: 1800,
@@ -66,15 +63,9 @@ export async function reviewRendered(
           ],
         },
       ],
-    }),
-    signal: AbortSignal.timeout(120000),
-  });
-  if (!response.ok) {
-    throw Error(
-      `视觉检查请求失败（${response.status}）。当前模型可能不支持图片，或服务暂时不可用；未把失败标记为通过。`
-    );
-  }
-  const answer = (await response.json()) as any;
+    },
+    120000
+  );
   const raw = answer.choices?.[0]?.message?.content || '';
   let result: any;
   try {

@@ -1,3 +1,4 @@
+import { requestModel } from './model-request';
 import { parse } from 'acorn';
 export function extractHtml(text: string): string {
   const fence = text.match(/```(?:html)?\s*([\s\S]*?)```/i);
@@ -45,32 +46,16 @@ export async function model(
   if (!env.DEEPSEEK_API_KEY) {
     throw new Error('尚未配置 DeepSeek API Key。请在服务端设置 DEEPSEEK_API_KEY。');
   }
-  const res = await fetch('https://api.deepseek.com/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${env.DEEPSEEK_API_KEY}`,
-    },
-    body: JSON.stringify({
-      model: env.DEEPSEEK_MODEL || 'deepseek-flash',
+  const data = await requestModel(
+    env,
+    {
       messages,
       max_tokens: maxTokens,
       stream: false,
       thinking: { type: 'disabled' },
-    }),
-    signal: AbortSignal.timeout(150000),
-  });
-  if (!res.ok) {
-    const messages: Record<number, string> = {
-      401: 'DeepSeek 密钥无效，请检查服务端配置。',
-      402: 'DeepSeek 余额不足，请充值后重试。',
-      429: 'DeepSeek 请求过于频繁，请稍后重试。',
-    };
-    throw new Error(messages[res.status] || `DeepSeek 服务请求失败（${res.status}），请稍后重试。`);
-  }
-  const data = (await res.json()) as {
-    choices?: { message: { content: string }; finish_reason: string }[];
-  };
+    },
+    150000
+  );
   if (data.choices?.[0]?.finish_reason === 'length') {
     throw new Error('生成代码超过模型输出限制，请缩小需求后重试。');
   }
